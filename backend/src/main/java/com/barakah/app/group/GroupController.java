@@ -1,78 +1,190 @@
 package com.barakah.app.group;
 
-import com.barakah.app.auth.*;
+import com.barakah.app.auth.AppUser;
+import com.barakah.app.auth.UserRepository;
+
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.*;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 
-import java.time.*;
-import java.util.*;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/group")
 public class GroupController {
-    public record EntryRequest(@NotNull LocalDate entryDate, @Min(0) @Max(5) int prayer, boolean quran,
-                               boolean exercise, boolean reading, boolean chores, boolean sleptAfterFajr,
-                               LocalTime dayStarted, LocalTime dayEnded, String notes) {
-    }
+
+    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Kolkata");
+    private static final LocalDate LAUNCH_DATE =
+            LocalDate.of(2026, 12, 31);
+
+    public record EntryRequest(
+            @NotNull LocalDate entryDate,
+            @Min(0) @Max(5) int prayer,
+            boolean fajr,
+            boolean quran,
+            boolean exercise,
+            boolean reading,
+            boolean chores,
+            boolean sleptAfterFajr,
+            LocalTime dayStarted,
+            LocalTime dayEnded,
+            String notes
+    ) {}
 
     private final GroupRepository entries;
     private final UserRepository users;
 
-    public GroupController(GroupRepository e, UserRepository u) {
-        entries = e;
-        users = u;
+    public GroupController(GroupRepository entries, UserRepository users) {
+        this.entries = entries;
+        this.users = users;
     }
 
-    private AppUser user(Authentication a) {
-        return users.findByEmailIgnoreCase(a.getName()).orElseThrow();
+    private LocalDate today() {
+        return LocalDate.now(APP_ZONE);
     }
 
-    private Map<String, Object> dto(GroupEntry e) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", e.id);
-        m.put("entryDate", e.entryDate);
-        m.put("prayer", e.prayer);
-        m.put("quran", e.quran);
-        m.put("exercise", e.exercise);
-        m.put("reading", e.reading);
-        m.put("chores", e.chores);
-        m.put("sleptAfterFajr", e.sleptAfterFajr);
-        m.put("dayStarted", e.dayStarted == null ? "" : e.dayStarted.toString());
-        m.put("dayEnded", e.dayEnded == null ? "" : e.dayEnded.toString());
-        m.put("notes", e.notes == null ? "" : e.notes);
-        m.put("points", e.getPoints());
-        return m;
+    private AppUser user(Authentication authentication) {
+        return users.findByEmailIgnoreCase(authentication.getName())
+                .orElseThrow();
+    }
+
+    private void validateDate(LocalDate date) {
+        LocalDate today = today();
+        LocalDate earliestAllowed = today.minusDays(6);
+
+        if (date.isBefore(LAUNCH_DATE)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Streako tracking starts on 1 January 2027."
+            );
+        }
+
+        if (date.isAfter(today)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Future dates cannot be logged."
+            );
+        }
+
+        if (date.isBefore(earliestAllowed)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "You can only log entries for the last 7 calendar days."
+            );
+        }
+    }
+
+    private Map<String, Object> dto(GroupEntry entry) {
+        Map<String, Object> result = new LinkedHashMap<>();
+
+        result.put("id", entry.id);
+        result.put("entryDate", entry.entryDate);
+        result.put("fajr", entry.fajr);
+        result.put("prayer", entry.prayer);
+        result.put("quran", entry.quran);
+        result.put("exercise", entry.exercise);
+        result.put("reading", entry.reading);
+        result.put("chores", entry.chores);
+        result.put("sleptAfterFajr", entry.sleptAfterFajr);
+        result.put(
+                "dayStarted",
+                entry.dayStarted == null ? "" : entry.dayStarted.toString()
+        );
+        result.put(
+                "dayEnded",
+                entry.dayEnded == null ? "" : entry.dayEnded.toString()
+        );
+        result.put("notes", entry.notes == null ? "" : entry.notes);
+        result.put("points", entry.getPoints());
+
+        return result;
     }
 
     @PutMapping("/entries")
-    public Object save(Authentication a, @Valid @RequestBody EntryRequest r) {
-        AppUser u = user(a);
-        GroupEntry e = entries.findByUserIdAndEntryDate(u.id, r.entryDate()).orElseGet(GroupEntry::new);
-        e.user = u;
-        e.entryDate = r.entryDate();
-        e.prayer = r.prayer();
-        e.quran = r.quran();
-        e.exercise = r.exercise();
-        e.reading = r.reading();
-        e.chores = r.chores();
-        e.sleptAfterFajr = r.sleptAfterFajr();
-        e.dayStarted = r.dayStarted();
-        e.dayEnded = r.dayEnded();
-        e.notes = r.notes();
-        return dto(entries.save(e));
+    public Object save(
+            Authentication authentication,
+            @Valid @RequestBody EntryRequest request
+    ) {
+        // Validate the selected date.
+        validateDate(request.entryDate());
+
+        AppUser currentUser = user(authentication);
+
+        // Find existing entry or create a new one.
+        GroupEntry entry = entries
+                .findByUserIdAndEntryDate(
+                        currentUser.id,
+                        request.entryDate()
+                )
+                .orElseGet(GroupEntry::new);
+
+        entry.user = currentUser;
+        entry.entryDate = request.entryDate();
+        entry.fajr = request.fajr();
+        entry.prayer = request.prayer();
+        entry.quran = request.quran();
+        entry.exercise = request.exercise();
+        entry.reading = request.reading();
+        entry.chores = request.chores();
+        entry.sleptAfterFajr = request.sleptAfterFajr();
+
+        entry.dayStarted = request.dayStarted();
+        entry.dayEnded = request.dayEnded();
+        entry.notes = request.notes();
+
+        // All valid entries earn leaderboard points,
+        // including backdated entries.
+        entry.leaderboardEligible = true;
+
+        return dto(entries.save(entry));
     }
 
     @GetMapping("/entries")
-    public Object mine(Authentication a) {
-        return entries.findByUserIdOrderByEntryDateDesc(user(a).id).stream().map(this::dto).toList();
+    public Object mine(Authentication authentication) {
+        return entries
+                .findByUserIdOrderByEntryDateDesc(user(authentication).id)
+                .stream()
+                .map(this::dto)
+                .toList();
     }
 
     @GetMapping("/leaderboard")
-    public Object board(@RequestParam(defaultValue = "month") String period) {
-        LocalDate end = LocalDate.now(), start = period.equals("year") ? end.withDayOfYear(1) : end.withDayOfMonth(1);
-        return entries.leaderboard(start, end).stream().map(x -> Map.of("userId", x[0], "name", x[1], "points", x[2], "days", x[3])).toList();
+    public Object board(
+            @RequestParam(defaultValue = "month") String period
+    ) {
+        LocalDate end = today();
+
+        LocalDate start;
+
+        if ("year".equalsIgnoreCase(period)) {
+            start = end.withDayOfYear(1);
+        } else {
+            start = end.withDayOfMonth(1);
+        }
+
+        // The leaderboard must never include dates before launch.
+        if (start.isBefore(LAUNCH_DATE)) {
+            start = LAUNCH_DATE;
+        }
+
+        return entries.leaderboard(start, end)
+                .stream()
+                .map(row -> Map.of(
+                        "userId", row[0],
+                        "name", row[1],
+                        "points", row[2],
+                        "days", row[3]
+                ))
+                .toList();
     }
 }
