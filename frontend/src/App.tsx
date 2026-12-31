@@ -1000,12 +1000,24 @@ type Habit = {
 };
 type Entry = {
   id: number; entryDate: string; prayer: number; quran: boolean; exercise: boolean;
+  fajr: boolean;
   reading: boolean; chores: boolean; sleptAfterFajr: boolean; notes: string; points: number;
 };
 type Leader = { userId: number; name: string; days: number; points: number };
-type Checks = Pick<Entry, 'quran' | 'exercise' | 'reading' | 'chores' | 'sleptAfterFajr'>;
-const emptyChecks: Checks = { quran: false, exercise: false, reading: false, chores: false, sleptAfterFajr: false };
+type Checks = Pick<
+  Entry,
+  'fajr' | 'quran' | 'exercise' | 'reading' |
+  'chores' | 'sleptAfterFajr'
+>;
 
+const emptyChecks: Checks = {
+  fajr: false,
+  quran: false,
+  exercise: false,
+  reading: false,
+  chores: false,
+  sleptAfterFajr: false
+};
 const dateString = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const parseDate = (value: string) => { const [y, m, d] = value.split('-').map(Number); return new Date(y, m - 1, d); };
 const addDays = (value: string, days: number) => { const date = parseDate(value); date.setDate(date.getDate() + days); return dateString(date); };
@@ -1062,7 +1074,12 @@ export default function App() {
   const earliestAllowed = today < APP_START_DATE ? APP_START_DATE : [APP_START_DATE, addDays(today, -MAX_BACKDATE_DAYS)].sort().reverse()[0];
   const isDateSelectable = (date: string) => date >= earliestAllowed && date >= APP_START_DATE && date <= today;
   const selectedDateAllowed = isDateSelectable(selectedDate);
-  const total = prayer + 5 * Number(checks.quran) + 5 * Number(checks.exercise) + 5 * Number(checks.reading);
+  const total =
+  prayer +
+  5 * Number(checks.fajr) +
+  5 * Number(checks.quran) +
+  5 * Number(checks.exercise) +
+  5 * Number(checks.reading);
   const calendarDate = parseDate(calendarMonth + '-01');
   const calendarYear = calendarDate.getFullYear();
   const calendarMonthIndex = calendarDate.getMonth();
@@ -1139,8 +1156,14 @@ export default function App() {
   useEffect(() => {
     const entry = entries.find(item => item.entryDate === selectedDate);
     setPrayer(entry?.prayer ?? 0);
-    setChecks({ quran: entry?.quran ?? false, exercise: entry?.exercise ?? false, reading: entry?.reading ?? false, chores: entry?.chores ?? false, sleptAfterFajr: entry?.sleptAfterFajr ?? false });
-    setNotes(entry?.notes ?? '');
+   setChecks({
+  fajr: entry?.fajr ?? false,
+  quran: entry?.quran ?? false,
+  exercise: entry?.exercise ?? false,
+  reading: entry?.reading ?? false,
+  chores: entry?.chores ?? false,
+  sleptAfterFajr: entry?.sleptAfterFajr ?? false
+});setNotes(entry?.notes ?? '');
   }, [selectedDate, entries]);
 
   async function perform(action: () => Promise<void>, success: string) {
@@ -1150,12 +1173,31 @@ export default function App() {
     catch (error) { setMsg(error instanceof Error ? error.message : 'Something went wrong'); }
     finally { setBusy(false); }
   }
-  function saveEntry() {
-    if (!user || !selectedDateAllowed) return;
-    perform(() => request('/api/group/entries', user.token, {
-      method: 'PUT', body: JSON.stringify({ entryDate: selectedDate, prayer, ...checks, dayStarted: null, dayEnded: null, notes })
-    }), selectedDate === today ? 'Daily group check-in saved.' : 'Backdated entry saved. No leaderboard points awarded.');
-  }
+//   function saveEntry() {
+//     if (!user || !selectedDateAllowed) return;
+//     perform(() => request('/api/group/entries', user.token, {
+//       method: 'PUT', body: JSON.stringify({ entryDate: selectedDate, prayer, ...checks, dayStarted: null, dayEnded: null, notes })
+//     }), selectedDate === today ? 'Daily group check-in saved.' : 'Backdated entry saved. No leaderboard points awarded.');
+//   }
+
+function saveEntry() {
+  if (!user || !selectedDateAllowed) return;
+
+  perform(
+    () => request('/api/group/entries', user.token, {
+      method: 'PUT',
+      body: JSON.stringify({
+        entryDate: selectedDate,
+        prayer,
+        ...checks,
+        dayStarted: null,
+        dayEnded: null,
+        notes
+      })
+    }),
+    'Check-in saved. Leaderboard points updated!'
+  );
+}
   function createHabit() {
     if (!user || !selectedDateAllowed || !newHabit.name.trim()) return;
     perform(async () => {
@@ -1205,7 +1247,7 @@ export default function App() {
         <div className="account"><span className="avatar">{user.name?.charAt(0)?.toUpperCase() || 'U'}</span><span className="account-name">{user.name}</span><button className="icon-button logout" onClick={logout} aria-label="Log out" title="Log out"><LogOut size={18} /></button></div>
       </div></header>
       <main className="wrap">
-        <section className="hero"><div><span className="eyebrow">ASSALAMU ALAIKUM</span><h1>Small steps.<br /><em>Steady growth.</em></h1><p>Build consistency, one meaningful day at a time.</p><div className="launch-pill"><CalendarCheck size={15} /> Journey started 1 December 2026</div></div><div className="hero-art" aria-hidden="true"><span>☾</span><i>✦</i></div></section>
+        <section className="hero"><div><span className="eyebrow">ASSALAMU ALAIKUM</span><h1>Small steps.<br /><em>Steady growth.</em></h1><p>Build consistency, one meaningful day at a time.</p><div className="launch-pill"><CalendarCheck size={15} /> Journey started 1 January 2027</div></div><div className="hero-art" aria-hidden="true"><span>☾</span><i>✦</i></div></section>
         <nav className="tabs" aria-label="Main navigation">
           <button className={tab === 'group' ? 'active' : ''} aria-current={tab === 'group' ? 'page' : undefined} onClick={() => setTab('group')}><CalendarCheck size={18} /> <span>Group check-in</span></button>
           <button className={tab === 'personal' ? 'active' : ''} aria-current={tab === 'personal' ? 'page' : undefined} onClick={() => setTab('personal')}><Flame size={18} /> <span>Personal habits</span></button>
@@ -1231,16 +1273,41 @@ export default function App() {
         {tab === 'group' && <div className="content-grid"><div className="main-column">
           <section className="panel checkin-panel"><div className="section-heading"><div><span className="eyebrow">DAILY PRACTICE</span><h2>Group check-in</h2><p className="muted">A little progress is still progress.</p></div><span className="date-chip">{formatDate(selectedDate)}</span></div>
             {!selectedDateAllowed && <p className="date-warning">This date is not available for logging. You can log today and the previous six days, starting 1 December 2026.</p>}
-            <div className="habit-row"><div className="habit-icon"><MoonStar size={21} /></div><div className="habit-text"><b>Daily prayers</b><small>One point per prayer</small></div><select aria-label="Number of prayers" value={prayer} disabled={!selectedDateAllowed || busy} onChange={e => setPrayer(Number(e.target.value))}>{[0, 1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} / 5</option>)}</select></div>
-            {([['quran', 'Quran', 'Completed your recitation', BookOpen], ['exercise', 'Exercise', 'Moved your body today', Dumbbell], ['reading', 'Reading', 'Read at least five pages', BookOpen]] as const).map(([key, title, subtitle, Icon]) => <label className="habit-row" key={key}><span className="habit-icon"><Icon size={21} /></span><span className="habit-text"><b>{title}</b><small>{subtitle}</small></span><span className="points">+5 pts</span><input type="checkbox" checked={checks[key]} disabled={!selectedDateAllowed || busy} onChange={e => setChecks(prev => ({ ...prev, [key]: e.target.checked }))} /></label>)}
+            
+            <label className="habit-row">
+  <span className="habit-icon">
+    <MoonStar size={21} />
+  </span>
+
+  <span className="habit-text">
+    <b>Fajr</b>
+    <small>Extra bonus for completing Fajr</small>
+  </span>
+
+  <span className="points">+5 pts</span>
+
+  <input
+    type="checkbox"
+    checked={checks.fajr}
+    disabled={!selectedDateAllowed || busy}
+    onChange={e =>
+      setChecks(prev => ({
+        ...prev,
+        fajr: e.target.checked
+      }))
+    }
+  />
+</label>
+            <div className="habit-row"><div className="habit-icon"><MoonStar size={21} /></div><div className="habit-text"><b>Daily Salah</b><small>One point per prayer</small></div><select aria-label="Number of prayers" value={prayer} disabled={!selectedDateAllowed || busy} onChange={e => setPrayer(Number(e.target.value))}>{[0, 1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} / 5</option>)}</select></div>
+            {([['quran', 'Quran', 'Completed your recitation', BookOpen], ['exercise', 'Exercise', 'Moved your body today', Dumbbell], ['reading', 'Reading', 'Read at least 1-2 pages', BookOpen]] as const).map(([key, title, subtitle, Icon]) => <label className="habit-row" key={key}><span className="habit-icon"><Icon size={21} /></span><span className="habit-text"><b>{title}</b><small>{subtitle}</small></span><span className="points">+5 pts</span><input type="checkbox" checked={checks[key]} disabled={!selectedDateAllowed || busy} onChange={e => setChecks(prev => ({ ...prev, [key]: e.target.checked }))} /></label>)}
             <details className="reflection"><summary>Additional reflection <span>Optional</span></summary><label><input type="checkbox" checked={checks.chores} disabled={!selectedDateAllowed || busy} onChange={e => setChecks(prev => ({ ...prev, chores: e.target.checked }))} /> Helped with chores</label><label><input type="checkbox" checked={checks.sleptAfterFajr} disabled={!selectedDateAllowed || busy} onChange={e => setChecks(prev => ({ ...prev, sleptAfterFajr: e.target.checked }))} /> Slept after Fajr</label><textarea aria-label="Reflection notes" placeholder="What went well today?" value={notes} disabled={!selectedDateAllowed || busy} onChange={e => setNotes(e.target.value)} /></details>
             <button className="primary" disabled={!selectedDateAllowed || busy} onClick={saveEntry}><Check size={18} /> {busy ? 'Saving…' : 'Save check-in'}</button>
-            {selectedDate !== today && selectedDateAllowed && <p className="muted backdate-note">Backdated entries count toward tracking, not leaderboard points.</p>}
+            {selectedDate !== today && selectedDateAllowed && <p className="muted backdate-note"> Eligible backdated entries earn full leaderboard points.</p>}
           </section>
-          <section className="panel recent-panel"><div className="section-heading"><h2>Recent entries</h2><span className="soft-badge">Last 7</span></div>{entries.length === 0 ? <p className="empty-state">Your check-ins will appear here.</p> : [...entries].sort((a, b) => b.entryDate.localeCompare(a.entryDate)).slice(0, 7).map(entry => <button className="entry-line" key={entry.id} onClick={() => { setSelectedDate(entry.entryDate); setCalendarMonth(monthString(entry.entryDate)); }}><span><CalendarCheck size={17} /> {formatDate(entry.entryDate)}</span><b>{entry.points}/20</b></button>)}</section>
-        </div><aside className="side-column"><section className="score"><span className="eyebrow">{selectedDate === today ? "TODAY'S GROUP SCORE" : 'SELECTED DAY SCORE'}</span><div className="score-number">{total}<span>/20</span></div><div className="score-progress"><span style={{ width: `${Math.min(100, total / 20 * 100)}%` }} /></div><p>{total === 20 ? 'Wonderful! You completed every scored activity.' : 'Every step counts. Keep showing up.'}</p><div className="score-foot"><Sparkles size={16} /> {Math.round(total / 20 * 100)}% complete</div></section><section className="aside-tip"><Leaf size={22} /><h3>Consistency over perfection</h3><p>Focus on showing up each day. Small efforts become meaningful habits.</p></section></aside></div>}
+          <section className="panel recent-panel"><div className="section-heading"><h2>Recent entries</h2><span className="soft-badge">Last 7</span></div>{entries.length === 0 ? <p className="empty-state">Your check-ins will appear here.</p> : [...entries].sort((a, b) => b.entryDate.localeCompare(a.entryDate)).slice(0, 7).map(entry => <button className="entry-line" key={entry.id} onClick={() => { setSelectedDate(entry.entryDate); setCalendarMonth(monthString(entry.entryDate)); }}><span><CalendarCheck size={17} /> {formatDate(entry.entryDate)}</span><b>{entry.points}/25</b></button>)}</section>
+        </div><aside className="side-column"><section className="score"><span className="eyebrow">{selectedDate === today ? "TODAY'S GROUP SCORE" : 'SELECTED DAY SCORE'}</span><div className="score-number">{total}<span>/25</span></div><div className="score-progress"><span style={{ width: `${Math.min(100, total / 25 * 100)}%` }} /></div><p>{total === 25? 'Wonderful! You completed every scored activity.' : 'Every step counts. Keep showing up.'}</p><div className="score-foot"><Sparkles size={16} /> {Math.round(total / 25 * 100)}% complete</div></section><section className="aside-tip"><Leaf size={22} /><h3>Consistency over perfection</h3><p>Focus on showing up each day. Small efforts become meaningful habits.</p></section></aside></div>}
         {tab === 'personal' && <div className="personal-layout"><section className="panel create-panel"><span className="eyebrow">MAKE IT PERSONAL</span><h2>Create a habit</h2><p className="muted">Your personal habits and check-ins are private.</p><label>Habit name<input placeholder="e.g. Read 10 pages" value={newHabit.name} onChange={e => setNewHabit({ ...newHabit, name: e.target.value })} /></label><label>Description (optional)<input placeholder="What are you working toward?" value={newHabit.description} onChange={e => setNewHabit({ ...newHabit, description: e.target.value })} /></label><label>Habit type<select value={newHabit.type} onChange={e => setNewHabit({ ...newHabit, type: e.target.value as 'BUILD' | 'QUIT' })}><option value="QUIT">Quit a habit</option><option value="BUILD">Build a habit</option></select></label><button className="primary" disabled={!selectedDateAllowed || !newHabit.name.trim() || busy} onClick={createHabit}><Plus size={18} /> Create habit</button><p className="muted">Starts on {selectedDateLabel}.</p></section><div className="habit-cards">{habits.length === 0 && <section className="panel empty-state">No personal habits yet. Create one to begin.</section>}{habits.map(habit => { const checkin = habit.checkins?.find(c => c.date === selectedDate); return <section className="panel habitcard" key={habit.id}><div className="cardhead"><div><span className="eyebrow">{habit.type === 'QUIT' ? 'QUIT HABIT' : 'BUILD HABIT'}</span><h2>{habit.name}</h2><p className="muted">{habit.description}</p></div><button className="icon-button delete" aria-label={`Delete ${habit.name}`} onClick={() => removeHabit(habit.id)} disabled={busy}><Trash2 size={18} /></button></div><div className="streak"><div><Flame size={19} /><strong>{habit.currentStreak}</strong><small>Current streak</small></div><div><Trophy size={19} /><strong>{habit.longestStreak}</strong><small>Best streak</small></div><div><Check size={19} /><strong>{habit.completionPercent}%</strong><small>Completion</small></div></div><div className="bar"><span style={{ width: `${Math.max(0, Math.min(100, habit.completionPercent))}%` }} /></div><p className="muted">{habit.successfulDays} successful days out of {habit.daysTracked} tracked</p><p className="selected-habit-date">{selectedDateLabel} · <b>{checkin ? checkin.successful ? 'Successful' : 'Missed' : 'Not logged'}</b></p><div className="actions"><button className="yes" disabled={!selectedDateAllowed || busy} onClick={() => mark(habit, true)}><Check size={16} /> Successful</button><button className="no" disabled={!selectedDateAllowed || busy} onClick={() => mark(habit, false)}>Mark missed</button></div><small className="muted">Backdated check-ins may update your streak.</small></section>; })}</div></div>}
-        {tab === 'leaderboard' && <section className="panel leaderboard-panel"><div className="section-heading"><div><span className="eyebrow">GROW TOGETHER</span><h2><Trophy size={24} /> Group leaderboard</h2><p className="muted">Only eligible group check-ins count. Personal habits stay private.</p></div><div className="switch period-switch"><button className={period === 'month' ? 'on' : ''} onClick={() => setPeriod('month')}>This month</button><button className={period === 'year' ? 'on' : ''} onClick={() => setPeriod('year')}>This year</button></div></div><div className="reward"><Trophy size={20} /><span><b>₹500 Amazon Gift Card</b><small>First-place reward</small></span></div>{board.length === 0 ? <p className="empty-state">No eligible leaderboard entries yet.</p> : board.map((person, index) => <div className={'leader-row' + (person.userId === user.id ? ' me' : '')} key={person.userId}><span className={'rank rank-' + (index + 1)}>{index + 1}</span><span className="leader-person"><b>{person.userId === user.id ? 'You' : person.name}</b><small>{person.days} days logged</small></span><strong>{person.points} <small>pts</small></strong></div>)}</section>}
+        {tab === 'leaderboard' && <section className="panel leaderboard-panel"><div className="section-heading"><div><span className="eyebrow">GROW TOGETHER</span><h2><Trophy size={24} /> Group leaderboard</h2><p className="muted">Only eligible group check-ins count. Personal habits stay private.</p></div><div className="switch period-switch"><button className={period === 'month' ? 'on' : ''} onClick={() => setPeriod('month')}>This month</button><button className={period === 'year' ? 'on' : ''} onClick={() => setPeriod('year')}>This year</button></div></div><div className="reward"><Trophy size={25} /><span><b>₹500 Amazon Gift Card</b><small>First-place reward</small></span></div>{board.length === 0 ? <p className="empty-state">No eligible leaderboard entries yet.</p> : board.map((person, index) => <div className={'leader-row' + (person.userId === user.id ? ' me' : '')} key={person.userId}><span className={'rank rank-' + (index + 1)}>{index + 1}</span><span className="leader-person"><b>{person.userId === user.id ? 'You' : person.name}</b><small>{person.days} days logged</small></span><strong>{person.points} <small>pts</small></strong></div>)}</section>}
         <footer>اللهم أعنّا على ذكرك وشكرك وحسن عبادتك</footer>
       </main>
     </>
